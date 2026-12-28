@@ -138,7 +138,8 @@
     html.ms-installed #btn-install-apple,
     html.ms-installed #btn-install-android,
     html.ms-installed #install-pwa-hint { display: none !important; }
-  </style>
+  
+</style>
 <script async defer src="https://apis.google.com/js/api.js" onload="try{window.initGoogleClient&&initGoogleClient()}catch(e){}"></script>
   <script async defer src="https://accounts.google.com/gsi/client" onload="try{window.initGoogleClient&&initGoogleClient()}catch(e){}"></script>
 
@@ -972,7 +973,12 @@
       font-family: ui-monospace, monospace;
     }
     .score-log-body .sl-row.choice { color: var(--gold); }
-
+    .score-left-col .zoom-btn, .score-right-col .zoom-btn { margin-top: 28px !important; }
+    .wc-row { flex-wrap: wrap; }
+    .wc-actions { flex-basis: 100%; display: flex; justify-content: flex-end; gap: 8px; }
+    .wc-actions button { width: auto !important; margin: 0 !important; height: 34px; padding: 0 12px !important; font-size: 12px; font-weight: 800; border-radius: 8px; }
+    .wc-actions .btn-gold-on-gold { background: #2b2417; }
+    .wc-actions .btn-red-on-red { width: 34px !important; padding: 0 !important; font-size: 22px; background: #3a1414; color: #ff7b72; border: 1px solid #ff7b72; }
     </style>
 </head>
 <body>
@@ -1118,7 +1124,7 @@
       </div>
       <label style="margin:0; font-size:13px; color:var(--chalk); display:flex; align-items:center; gap:8px;">
         <input type="checkbox" id="hide-forfeits-cb" onchange="toggleForfeits(this.checked)" style="width:16px; height:16px;" />
-        Hide Double Forfeits
+        <span id="hide-ff-lab">Hide Double Forfeits</span>
       </label>
     </div>
     
@@ -1126,7 +1132,7 @@
       <div class="filter-row" id="level-filter" style="display:flex; gap:6px; flex:0 1 auto; margin:0; justify-content:flex-start;"></div>
       <div style="display:flex; gap:6px; flex:0 0 auto; align-items:center;">
         <button type="button" class="btn btn-green-on-green" id="ev-export-btn" onclick="exportEventPackages()">Export</button>
-        <button type="button" class="btn btn-gold-on-gold" id="ev-score-ff-btn" onclick="scoreAllForfeits()">Score Forfeits</button>
+        
       </div>
     </div>
 
@@ -1159,7 +1165,7 @@
       </select>
       <button type="button" class="btn btn-green" onclick="saveMatchSetup(true)" style="margin-top:4px;">Save &amp; Start live</button>
       <button type="button" class="btn btn-gold" onclick="saveMatchSetup(false)" style="margin-top:8px;">Save match</button>
-      <button type="button" class="btn btn-gold" id="btn-quick-fft" onclick="quickScoreForfeit()" style="margin-top:10px;">Quick Score Forfeit</button>
+      <button type="button" class="btn btn-gold" id="btn-quick-fft" onclick="quickScoreForfeit()" style="margin-top:32px;">Quick Score Forfeit</button>
       <p class="muted" id="fft-hint" style="margin-top:8px;"></p>
     </div>
   </div>
@@ -1240,7 +1246,7 @@
       <button class="btn btn-ghost" type="button" id="btn-save-local" onclick="downloadPackageAll()" style="margin-top:8px;">Save local files</button>
       <button class="btn btn-gold" type="button" id="btn-next-match" onclick="goNextMatch()" style="margin-top:16px;">Next match</button>
       <button class="btn btn-gold" type="button" style="margin-top:8px;" onclick="afterMatchDone()">Back to Weight Classes</button>
-      <button class="btn btn-red" type="button" style="margin-top:12px;" onclick="discardSavedMatch()">Discard Match</button>
+      <button class="btn btn-red" type="button" style="margin-top:40px;" onclick="discardSavedMatch()">Discard Match</button>
     </div>
   </div>
 
@@ -1330,7 +1336,9 @@
         </div>
         <input type="file" id="admin-roster-file" class="input" accept="application/json,.json" style="display:none;" />
         <div id="admin-roster-status" class="muted"></div>
-        <button type="button" class="btn btn-red" style="margin-top:8px;" onclick="clearAdminRoster()">Clear roster</button>
+        <button type="button" class="btn btn-gold" style="margin-top:8px;" onclick="openRosterEditor()">Edit Roster</button>
+        <div id="roster-editor"></div>
+        <button type="button" class="btn btn-red" style="margin-top:32px;" onclick="clearAdminRoster()">Clear roster</button>
       </div>
 
       <div class="card">
@@ -1546,6 +1554,15 @@
     }
     function safeFilePart(s) { return String(s || "x").replace(/[^a-z0-9-_]+/gi, "_").replace(/_+/g, "_").replace(/^_|_$/g, "").slice(0, 40) || "x"; }
     function matchFileBase(wrestler, opponent, dateStr) { return safeFilePart(wrestler) + "_" + safeFilePart(opponent) + "_" + formatDayMonthYear(dateStr); }
+    /** Wrestler_Opponent_5 Nov 26_event name_1 */
+    function nextFileBase(wrestler, opponent, dateStr, eventName) {
+      const ev = String(eventName || "Event").replace(/[\\/:*?"<>|]+/g, "-").trim().slice(0, 40);
+      const stem = matchFileBase(wrestler, opponent, dateStr) + "_" + ev;
+      store.fileSeq = store.fileSeq || {};
+      const n = (store.fileSeq[stem] || 0) + 1;
+      store.fileSeq[stem] = n;
+      return stem + "_" + n;
+    }
     function eventFolderName(eventName, dateStr) { return safeFilePart(eventName) + "-" + formatDayMonthYear(dateStr); }
     function shortName(n, fallback) { n = String(n || fallback || "").trim(); if (n.length <= 12) return n || fallback; return n.slice(0, 11) + "…"; }
     function escHtml(s) { return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
@@ -1932,7 +1949,7 @@
       toast("Exporting " + matches.length + " match(es)…");
       for (const m of matches) {
         const pkg = m.package;
-        const base = matchFileBase(m.wrestlerName, m.opponent, (pkg.match && pkg.match.date) || dateStr);
+        const base = (pkg.naming && pkg.naming.matchBase) || matchFileBase(m.wrestlerName, m.opponent, (pkg.match && pkg.match.date) || dateStr);
         const jsonBlob = new Blob([JSON.stringify(pkg, null, 2)], { type: "application/json" });
         const wroteJ = await writeBlobToExportDir(jsonBlob, base + ".json", evFolder);
         if (!wroteJ) downloadBlob(jsonBlob, base + ".json");
@@ -2237,7 +2254,7 @@ function openEventList() {
       const level = ev.level || "Varsity";
       const roster = (ev.roster && ev.roster.length) ? ev.roster : (store.roster || []);
       const filled = ev.matches.slice();
-      const covered = new Set();
+      const covered = new Set(ev.removedWeights || []);
       filled.forEach(m => {
         const w = String(m.weightClass || "");
         if (!w || !weights.includes(w)) return;
@@ -2266,6 +2283,7 @@ function openEventList() {
 
     function dualTeamPointsForMatch(m) {
       if (!m || m.status !== "scored") return { our: 0, opp: 0, result: "pending" };
+      if (isByeMatch(m)) return { our: 0, opp: 0, result: "tie" };
       if (String(m.level || "").toLowerCase() === "exhibition") return { our: 0, opp: 0, result: matchWinner(m) };
       if (typeof m.teamOur === "number" || typeof m.teamOpp === "number") {
         return { our: m.teamOur || 0, opp: m.teamOpp || 0, result: matchWinner(m) };
@@ -2274,6 +2292,7 @@ function openEventList() {
       return { our: computed.our, opp: computed.opp, result: computed.result || matchWinner(m) };
     }
     function matchWinner(m) {
+      if (isByeMatch(m)) return "tie";
       if (typeof m.teamOur === "number" || typeof m.teamOpp === "number") {
         if ((m.teamOur || 0) > (m.teamOpp || 0)) return "win-us";
         if ((m.teamOpp || 0) > (m.teamOur || 0)) return "win-opp";
@@ -2329,6 +2348,7 @@ function openEventList() {
       document.getElementById("ev-title").textContent = ev.name;
       document.getElementById("ev-meta").textContent = (ev.type || "Dual") + " · " + (ev.style || "Folkstyle") + " · " + (ev.division || "") + " · " + formatDayMonthYear(ev.date) + (ev.opponentTeam ? " · vs " + ev.opponentTeam : "");
       document.getElementById("hide-forfeits-cb").checked = hideDoubleForfeits;
+      document.getElementById("hide-ff-lab").textContent = "Hide Double " + ffWord(ev) + "s";
 
       // Render Dynamic Level Filters
       const allMatchesInEv = ev.matches || [];
@@ -2351,8 +2371,8 @@ function openEventList() {
       }
 
       let matches = allMatchesInEv.filter(m => {
-        const usFft = m.wrestlerName && /forfeit|fft/i.test(m.wrestlerName);
-        const oppFft = m.opponent && /forfeit|fft/i.test(m.opponent);
+        const usFft = m.wrestlerName && /forfeit|fft|^bye$/i.test(m.wrestlerName);
+        const oppFft = m.opponent && /forfeit|fft|^bye$/i.test(m.opponent);
         if (usFft && oppFft && hideDoubleForfeits) return false;
         if (levelFilter !== "All" && m.level !== levelFilter && !(levelFilter === "Varsity" && !m.level)) return false;
         return true;
@@ -2387,7 +2407,7 @@ function openEventList() {
           const isBump = !!m.isBump;
           const tp = dualTeamPointsForMatch(m);
           let resultClass = scored ? (tp.result || matchWinner(m)) : ((isExtra || isBump) ? "extra pending" : "pending");
-          let scoreHtml = scored ? `<div class="wc-score">${m.ourPoints}–${m.oppPoints}</div>` : `<div class="wc-score pending">Edit → Score</div>`;
+          let scoreHtml = scored ? `<div class="wc-score">${isByeMatch(m) ? "BYE" : m.ourPoints + "–" + m.oppPoints}</div>` : `<div class="wc-score pending">Edit → Score</div>`;
           const teamNote = scored && (tp.our || tp.opp) ? ` · dual +${Math.max(tp.our, tp.opp)}` : "";
           const tags = [];
           if (isBump && m.rosterWeightClass) tags.push("bump " + m.rosterWeightClass + "→" + (m.weightClass || ""));
@@ -2395,14 +2415,19 @@ function openEventList() {
           if (isExtra) tags.push("extra");
           const tagStr = tags.length ? " · " + tags.join(" · ") : "";
           
-          return `<div class="wc-row ${resultClass}" role="button" tabindex="0" onclick="onWeightClick('${m.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();onWeightClick('${m.id}');}">
+          return `<div class="wc-row ${resultClass}" role="button" tabindex="0" onclick="onWeightClick('${m.id}')" onkeydown="if(event.target!==this)return;if(event.key==='Enter'||event.key===' '){event.preventDefault();onWeightClick('${m.id}');}">
             <button type="button" class="btn btn-green-on-green wc-dup" title="Add another match at this weight" aria-label="Duplicate weight class ${escHtml(m.weightClass || "")}" onclick="event.stopPropagation(); duplicateWeightClass('${m.id}')">+</button>
             <div class="wc-weight">${escHtml(m.weightClass || "—")}</div>
             <div class="wc-info">
               <div class="wc-name">${escHtml(displayName(m.wrestlerName))} vs ${escHtml(displayName(m.opponent))}</div>
-              <div class="wc-sub">${escHtml(m.level || "Varsity")}${scored ? " · " + m.ourPoints + "–" + m.oppPoints + teamNote : ""}${tagStr}</div>
+              <div class="wc-sub">${escHtml(m.level || "Varsity")}${scored && !isByeMatch(m) ? " · " + m.ourPoints + "–" + m.oppPoints + teamNote : ""}${tagStr}</div>
             </div>
             ${scoreHtml}
+            ${scored ? "" : `<div class="wc-actions">
+              <button type="button" class="btn btn-gold-on-gold" onclick="event.stopPropagation(); cardForfeit('${m.id}','our')">Our ${ffWord(ev)}</button>
+              <button type="button" class="btn btn-gold-on-gold" onclick="event.stopPropagation(); cardForfeit('${m.id}','double')">Dual ${ffWord(ev)}</button>
+              <button type="button" class="btn btn-red-on-red" title="Delete match" aria-label="Delete match" onclick="event.stopPropagation(); deleteMatchCard('${m.id}')">−</button>
+            </div>`}
           </div>`;
         }).join("");
       }
@@ -2494,6 +2519,7 @@ function openEventList() {
       const ev = store.events.find(e => e.id === currentEventId); if (!ev) return;
 
       document.getElementById("ms-title").textContent = matchId ? "Bout Review" : "Add match";
+      document.getElementById("btn-quick-fft").textContent = "Quick Score " + ffWord(ev);
       const dl = document.getElementById("ms-roster-list"); dl.innerHTML = "";
       (ev.roster || store.roster || []).forEach(w => {
         const opt = document.createElement("option");
@@ -2603,59 +2629,54 @@ function openEventList() {
     function isBlankOrForfeitName(n) {
       const s = String(n || "").trim();
       if (!s) return true;
-      return /^(forfeit|fft|ff|forf\.?)$/i.test(s);
+      return /^(forfeit|fft|ff|forf\.?|bye)$/i.test(s);
     }
 
     function isForfeitOrUnknownName(n) {
       return isBlankOrForfeitName(n) || /^unknown$/i.test(String(n || "").trim());
     }
-    /** Scores every unscored bout on the current Weight Classes view where a side is a forfeit / blank / "Unknown". */
-    function scoreAllForfeits() {
-      const ev = store.events.find(e => e.id === currentEventId); if (!ev) return;
-      const pool = (ev.matches || []).filter(m => levelFilter === "All" || m.level === levelFilter || (levelFilter === "Varsity" && !m.level));
-      const todo = [];
-      let nOur = 0, nOpp = 0, nDouble = 0;
-      pool.forEach(m => {
-        if (m.status === "scored") return;
-        if (m.events && m.events.length) return; // already has live-scoring data
-        const us = isForfeitOrUnknownName(m.wrestlerName);
-        const opp = isForfeitOrUnknownName(m.opponent);
-        if (!us && !opp) return;
-        todo.push({ m: m, us: us, opp: opp });
-        if (us && opp) nDouble++; else if (us) nOur++; else nOpp++;
-      });
-      if (!todo.length) { toast("No unscored forfeits or unknown wrestlers found"); return; }
-      const scope = levelFilter === "All" ? "all levels" : levelFilter;
-      const msg = "Score " + todo.length + " forfeit bout" + (todo.length === 1 ? "" : "s") + " (" + scope + ")?\n\n" +
-        "• " + nDouble + " double forfeit" + (nDouble === 1 ? "" : "s") + " (0–0)\n" +
-        "• " + nOur + " we forfeit (opponent +6)\n" +
-        "• " + nOpp + " opponent forfeits (we +6)\n\n" +
-        "Blank or \"Unknown\" names count as forfeits.";
-      if (!confirm(msg)) return;
-      todo.forEach(t => {
-        const m = t.m, us = t.us, opp = t.opp;
-        let kind, detail, dir;
-        if (us && opp) { kind = "double"; detail = "Double Forfeit"; dir = "defense"; }
-        else if (us) { kind = "our"; detail = "We Forfeit"; dir = "offense"; }
-        else { kind = "opp"; detail = "Opp Forfeits"; dir = "defense"; }
-        if (us) m.wrestlerName = "FORFEIT";
-        if (opp) m.opponent = "FORFEIT";
-        m.status = "scored";
-        m.ourPoints = 0;
-        m.oppPoints = 0;
-        m.events = [{
-          id: uid(), period: "P1", category: "Penalty/DQ", move: "Forfeit", direction: dir,
-          outcome: (kind === "our") ? "fail" : "success", points: 0, timestamp: "00:00", detail: detail, source: "mat-scorer-live"
-        }];
-        if (kind === "opp") { m.teamOur = 6; m.teamOpp = 0; }
-        else if (kind === "our") { m.teamOur = 0; m.teamOpp = 6; }
-        else { m.teamOur = 0; m.teamOpp = 0; }
-      });
-      saveStore();
-      renderEvent();
-      toast(todo.length + " forfeit" + (todo.length === 1 ? "" : "s") + " scored");
+    function isTournament(ev) { return !!ev && ev.type === "Tournament"; }
+    function ffWord(ev) { return isTournament(ev) ? "Bye" : "Forfeit"; }
+    function isByeMatch(m) {
+      const evs = (m && m.events) || [];
+      if (evs.some(e => e.move === "Bye")) return true;
+      if (!evs.some(e => e.move === "Forfeit")) return false;
+      return isTournament((store.events || []).find(ev => (ev.matches || []).includes(m)));
     }
-
+    /** Marks a bout as a forfeit, or a bye in tournaments. kind: "our" | "opp" | "double". */
+    function applyForfeit(ev, m, kind) {
+      const bye = isTournament(ev);
+      // Tournament: "our" bye means OUR wrestler advances, so the empty side is the opponent.
+      const blankUs = kind === "double" || kind === (bye ? "opp" : "our");
+      const blankOpp = kind === "double" || kind === (bye ? "our" : "opp");
+      if (blankUs) m.wrestlerName = bye ? "BYE" : "FORFEIT";
+      if (blankOpp) m.opponent = bye ? "BYE" : "FORFEIT";
+      const detail = bye ? (kind === "double" ? "Double Bye" : "Bye") : (kind === "double" ? "Double Forfeit" : kind === "our" ? "We Forfeit" : "Opp Forfeits");
+      m.status = "scored"; m.ourPoints = 0; m.oppPoints = 0;
+      m.events = [{ id: uid(), period: "P1", category: "Penalty/DQ", move: ffWord(ev), direction: kind === "our" ? "offense" : "defense",
+        outcome: kind === "our" && !bye ? "fail" : "success", points: 0, timestamp: "00:00", detail, source: "mat-scorer-live" }];
+      m.teamOur = !bye && kind === "opp" ? 6 : 0;
+      m.teamOpp = !bye && kind === "our" ? 6 : 0;
+      return detail;
+    }
+    function cardForfeit(matchId, kind) {
+      const ev = store.events.find(e => e.id === currentEventId); if (!ev) return;
+      const m = (ev.matches || []).find(x => x.id === matchId); if (!m) return;
+      const label = (kind === "our" ? "Our " : "Dual ") + ffWord(ev);
+      if (!confirm("Score " + label + " at " + (m.weightClass || "this weight") + "?")) return;
+      applyForfeit(ev, m, kind); saveStore(); renderEvent(); toast(label + " scored");
+    }
+    function deleteMatchCard(matchId) {
+      const ev = store.events.find(e => e.id === currentEventId); if (!ev) return;
+      const m = (ev.matches || []).find(x => x.id === matchId); if (!m) return;
+      if (!confirm("Delete the " + (m.weightClass || "") + " match: " + displayName(m.wrestlerName) + " vs " + displayName(m.opponent) + "?")) return;
+      ev.matches = ev.matches.filter(x => x.id !== matchId);
+      // Remember emptied standard weights so they aren't recreated automatically
+      if (!m.isExtra && !ev.matches.some(x => !x.isExtra && String(x.weightClass) === String(m.weightClass))) {
+        ev.removedWeights = (ev.removedWeights || []).concat(String(m.weightClass));
+      }
+      saveStore(); renderEvent(); toast("Match deleted");
+    }
     function quickScoreForfeit() {
       const wName = document.getElementById("ms-wrestler").value.trim();
       const oName = document.getElementById("ms-opponent").value.trim();
@@ -2667,18 +2688,12 @@ function openEventList() {
         return;
       }
 
-      let kind, detail, dir, confirmMsg;
-      if (usFft && oppFft) {
-        kind = "double"; detail = "Double Forfeit"; dir = "defense";
-        confirmMsg = "Score DOUBLE FORFEIT (0–0 dual points)?";
-      } else if (usFft) {
-        kind = "our"; detail = "We Forfeit"; dir = "offense";
-        confirmMsg = "OUR wrestler forfeits — opponent receives dual points. Continue?";
-      } else {
-        kind = "opp"; detail = "Opp Forfeits"; dir = "defense";
-        confirmMsg = "OPPONENT forfeits — we receive dual points. Continue?";
-      }
-      if (!confirm(confirmMsg)) return;
+      const curEv = store.events.find(e => e.id === currentEventId);
+      const bye = isTournament(curEv);
+      // usFft / oppFft say which side is empty. In a tournament an empty opponent is OUR bye.
+      const kind = usFft && oppFft ? "double" : (usFft !== bye ? "our" : "opp");
+      const what = kind === "double" ? "Double " + ffWord(curEv) : (kind === "our" ? "Our " : "Opponent ") + ffWord(curEv);
+      if (!confirm("Score " + what + "?")) return;
 
       const ev = store.events.find(e => e.id === currentEventId); if (!ev) return;
       const weight = document.getElementById("ms-weight").value.trim();
@@ -2700,27 +2715,7 @@ function openEventList() {
         if (weight) match.weightClass = weight;
         match.level = level;
       }
-      if (usFft) match.wrestlerName = "FORFEIT";
-      if (oppFft) match.opponent = "FORFEIT";
-
-      match.status = "scored";
-      match.ourPoints = 0;
-      match.oppPoints = 0;
-      match.events = [{
-        id: uid(),
-        period: "P1",
-        category: "Penalty/DQ",
-        move: "Forfeit",
-        direction: dir,
-        outcome: (kind === "our") ? "fail" : "success",
-        points: 0,
-        timestamp: "00:00",
-        detail: detail,
-        source: "mat-scorer-live"
-      }];
-      if (kind === "opp") { match.teamOur = 6; match.teamOpp = 0; }
-      else if (kind === "our") { match.teamOur = 0; match.teamOpp = 6; }
-      else { match.teamOur = 0; match.teamOpp = 0; }
+      const detail = applyForfeit(ev, match, kind);
 
       saveStore();
       navStack = ["home", "event-list", "event"];
@@ -3727,7 +3722,7 @@ function openEventList() {
     }
 
     function isLandscape() { return window.matchMedia && window.matchMedia("(orientation: landscape)").matches; }
-    function btnHtml(b) { return `<button type="button" class="ov-btn ${b.cls || ""}" onclick="${b.onclick}">${b.label}</button>`; }
+    function btnHtml(b) { return `<button type="button" class="ov-btn ${b.cls || ""}" onclick="${b.onclick}">${live && isTournament((store.events || []).find(e => e.id === live.eventId)) ? b.label.replace("FFT", "BYE") : b.label}</button>`; }
     function recChipHtml() { return `<button type="button" class="live-chip rec${recPaused ? " paused" : ""}" id="rec-badge" onclick="toggleRecordingPause()">${recBadgeText()}</button>`; }
     function undoChipHtml() { return `<button type="button" class="live-chip" onclick="undoLastEvent()" title="Undo">UNDO</button>`; }
     
@@ -4163,7 +4158,9 @@ function openEventList() {
 
       const packageId = uid();
       const dateStr = live.boutMeta && live.boutMeta.date ? live.boutMeta.date : new Date().toISOString().slice(0, 10);
-      const base = matchFileBase(live.wrestlerName, live.opponent, dateStr) + "_" + packageId;
+      const liveEv = (store.events || []).find(e => e.id === live.eventId);
+      const base = nextFileBase(live.wrestlerName, live.opponent, dateStr, liveEv && liveEv.name);
+      if (isTournament(liveEv)) live.events.forEach(e => { if (e.move === "Forfeit") { e.move = "Bye"; e.detail = String(e.detail || "").replace("Forfeit", "Bye"); } });
       const videoExt = (videoBlob && videoBlob.type && videoBlob.type.includes("mp4")) ? ".mp4" : ".webm";
       const evFolder = eventFolderName((live.boutMeta && (live.boutMeta.opponentTeam || live.boutMeta.type)) || "Event", dateStr);
 
@@ -4182,7 +4179,7 @@ function openEventList() {
         const m = (ev.matches || []).find(x => x.id === live.matchId);
         if (m) {
           m.status = "scored"; m.ourPoints = live.ourP; m.oppPoints = live.oppP; m.events = json.events; m.package = json;
-          const tp = computeDualTeamPoints(live.ourP, live.oppP, json.events);
+          const tp = json.events.some(e => e.move === "Bye") ? { our: 0, opp: 0 } : computeDualTeamPoints(live.ourP, live.oppP, json.events);
           m.teamOur = tp.our; m.teamOpp = tp.opp; m.hasVideo = !!videoBlob; m.videoFileName = json.video.fileName; m.videoId = packageId;
         }
       }
@@ -4593,7 +4590,7 @@ function openEventList() {
       if (!reviewMatch || !reviewMatch.match.package) return alert("No package data stored for this match.");
       const pkg = reviewMatch.match.package;
       const dateStr = pkg.match && pkg.match.date ? pkg.match.date : (reviewMatch.event.date || "");
-      const base = matchFileBase(reviewMatch.match.wrestlerName, reviewMatch.match.opponent, dateStr);
+      const base = (pkg.naming && pkg.naming.matchBase) || matchFileBase(reviewMatch.match.wrestlerName, reviewMatch.match.opponent, dateStr);
       downloadBlob(new Blob([JSON.stringify(pkg, null, 2)], { type: "application/json" }), base + ".json");
       if (btn) { btn.classList.add("downloaded"); btn.style.display = "none"; }
       if (reviewMatch && reviewMatch.match) reviewMatch.match.packageDownloaded = true;
@@ -5044,6 +5041,37 @@ async function resolveMatScorerDir(handle) {
       e.target.value = "";
     });
 
+    function rosterRowHtml(w, i) {
+      const f = (cls, val, ph, flex) => `<input class="input ${cls}" style="flex:${flex};min-width:0;margin:0;" placeholder="${ph}" value="${escHtml(val || "")}">`;
+      return `<div class="re-row" data-i="${i}" style="display:flex;gap:6px;margin-top:8px;">${f("re-name", w.name, "Name", "3")}${f("re-wt", w.weightClass, "Wt", "1")}${f("re-lvl", w.level, "Level", "1.5")}<button type="button" class="btn btn-red" style="width:40px;margin:0;" aria-label="Remove wrestler" onclick="this.parentNode.remove()">−</button></div>`;
+    }
+    function openRosterEditor() {
+      document.getElementById("roster-editor").innerHTML = `<div id="re-rows">${(store.roster || []).map(rosterRowHtml).join("")}</div>
+        <button type="button" class="btn btn-ghost" style="margin-top:8px;" onclick="document.getElementById('re-rows').insertAdjacentHTML('beforeend', rosterRowHtml({}, -1))">+ Add wrestler</button>
+        <button type="button" class="btn btn-green" style="margin-top:8px;" onclick="saveRosterEditor()">Save roster</button>
+        <button type="button" class="btn btn-ghost" style="margin-top:8px;" onclick="closeRosterEditor()">Cancel</button>`;
+    }
+    function closeRosterEditor() { document.getElementById("roster-editor").innerHTML = ""; }
+    function saveRosterEditor() {
+      const old = store.roster || [];
+      const renamed = {};
+      const list = [];
+      document.querySelectorAll("#re-rows .re-row").forEach(row => {
+        const val = c => row.querySelector(c).value.trim();
+        if (!val(".re-name")) return;
+        const prev = old[Number(row.dataset.i)];
+        const w = Object.assign({ id: uid() }, prev, { name: val(".re-name"), weightClass: val(".re-wt"), level: val(".re-lvl") || "Varsity" });
+        if (prev && prev.name !== w.name) renamed[prev.name] = w.name;
+        list.push(w);
+      });
+      store.roster = list;
+      (store.events || []).forEach(ev => {
+        const div = ev.division;
+        ev.roster = list.filter(w => !div || div === "Both" || !w.division || w.division === div).map(w => ({ id: w.id, name: w.name, weightClass: w.weightClass, level: w.level, division: w.division }));
+        (ev.matches || []).forEach(m => { if (m.status !== "scored" && renamed[m.wrestlerName]) m.wrestlerName = renamed[m.wrestlerName]; });
+      });
+      saveStore(); closeRosterEditor(); updateAdminUI(); toast("Roster saved");
+    }
     function clearAdminRoster() { if (!confirm("Clear team roster?")) return; store.roster = []; saveStore(); updateAdminUI(); toast("Roster cleared"); }
     async function exportAllLocalData() {
       const name = "sw-matscorer-backup_" + new Date().toISOString().slice(0, 10) + ".json";
