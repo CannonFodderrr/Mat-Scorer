@@ -974,11 +974,14 @@
     }
     .score-log-body .sl-row.choice { color: var(--gold); }
     .score-left-col .zoom-btn, .score-right-col .zoom-btn { margin-top: 28px !important; }
-    .wc-row { flex-wrap: wrap; }
-    .wc-actions { flex-basis: 100%; display: flex; justify-content: flex-end; gap: 8px; }
-    .wc-actions button { width: auto !important; margin: 0 !important; height: 34px; padding: 0 12px !important; font-size: 12px; font-weight: 800; border-radius: 8px; }
+    .wc-row.pending { gap: 6px; padding: 9px 8px; min-height: 62px; }
+    .wc-row.pending .wc-weight { min-width: 34px; }
+    .wc-row.pending .wc-name { font-size: 12px; line-height: 1.25; }
+    .wc-row.pending .wc-name span { display: block; overflow: hidden; text-overflow: ellipsis; }
+    .wc-actions { flex: 0 0 auto; margin-left: auto; display: flex; gap: 3px; }
+    .wc-actions button { width: 46px !important; margin: 0 !important; height: 34px; padding: 0 !important; font-size: 10px; line-height: 1.15; font-weight: 800; border-radius: 8px; }
     .wc-actions .btn-gold-on-gold { background: #2b2417; }
-    .wc-actions .btn-red-on-red { width: 34px !important; padding: 0 !important; font-size: 22px; background: #3a1414; color: #ff7b72; border: 1px solid #ff7b72; }
+    .wc-actions .btn-red-on-red { width: 30px !important; margin-left: 4px !important; font-size: 22px; background: #3a1414; color: #ff7b72; border: 1px solid #ff7b72; }
     </style>
 </head>
 <body>
@@ -1271,7 +1274,7 @@
       <button class="btn btn-green" type="button" id="rev-dl-json" onclick="downloadPackageJsonFromReview()">Download JSON</button>
       <button class="btn btn-green" type="button" id="rev-dl-video" style="margin-top:8px;" onclick="downloadPackageVideoFromReview()">Download Video</button>
       
-      <button class="btn btn-red" type="button" onclick="discardAndReopenMatch()" style="margin-top:16px;">Discard &amp; Reopen Match</button>
+      <button class="btn btn-red" type="button" onclick="discardAndReopenMatch()" style="margin-top:40px;">Discard &amp; Reopen Match</button>
     </div>
   </div>
 
@@ -2407,7 +2410,7 @@ function openEventList() {
           const isBump = !!m.isBump;
           const tp = dualTeamPointsForMatch(m);
           let resultClass = scored ? (tp.result || matchWinner(m)) : ((isExtra || isBump) ? "extra pending" : "pending");
-          let scoreHtml = scored ? `<div class="wc-score">${isByeMatch(m) ? "BYE" : m.ourPoints + "–" + m.oppPoints}</div>` : `<div class="wc-score pending">Edit → Score</div>`;
+          let scoreHtml = scored ? `<div class="wc-score">${isByeMatch(m) ? "BYE" : m.ourPoints + "–" + m.oppPoints}</div>` : "";
           const teamNote = scored && (tp.our || tp.opp) ? ` · dual +${Math.max(tp.our, tp.opp)}` : "";
           const tags = [];
           if (isBump && m.rosterWeightClass) tags.push("bump " + m.rosterWeightClass + "→" + (m.weightClass || ""));
@@ -2419,13 +2422,14 @@ function openEventList() {
             <button type="button" class="btn btn-green-on-green wc-dup" title="Add another match at this weight" aria-label="Duplicate weight class ${escHtml(m.weightClass || "")}" onclick="event.stopPropagation(); duplicateWeightClass('${m.id}')">+</button>
             <div class="wc-weight">${escHtml(m.weightClass || "—")}</div>
             <div class="wc-info">
-              <div class="wc-name">${escHtml(displayName(m.wrestlerName))} vs ${escHtml(displayName(m.opponent))}</div>
+              <div class="wc-name">${scored ? escHtml(displayName(m.wrestlerName)) + " vs " + escHtml(displayName(m.opponent)) : "<span>" + escHtml(displayName(m.wrestlerName)) + "</span><span>vs " + escHtml(displayName(m.opponent)) + "</span>"}</div>
               <div class="wc-sub">${escHtml(m.level || "Varsity")}${scored && !isByeMatch(m) ? " · " + m.ourPoints + "–" + m.oppPoints + teamNote : ""}${tagStr}</div>
             </div>
             ${scoreHtml}
             ${scored ? "" : `<div class="wc-actions">
-              <button type="button" class="btn btn-gold-on-gold" onclick="event.stopPropagation(); cardForfeit('${m.id}','our')">Our ${ffWord(ev)}</button>
-              <button type="button" class="btn btn-gold-on-gold" onclick="event.stopPropagation(); cardForfeit('${m.id}','double')">Dual ${ffWord(ev)}</button>
+              <button type="button" class="btn btn-gold-on-gold" onclick="event.stopPropagation(); cardForfeit('${m.id}','our')">Our<br>${ffWord(ev)}</button>
+              <button type="button" class="btn btn-gold-on-gold" onclick="event.stopPropagation(); cardForfeit('${m.id}','opp')">Opp<br>${ffWord(ev)}</button>
+              <button type="button" class="btn btn-gold-on-gold" onclick="event.stopPropagation(); cardForfeit('${m.id}','double')">Dual<br>${ffWord(ev)}</button>
               <button type="button" class="btn btn-red-on-red" title="Delete match" aria-label="Delete match" onclick="event.stopPropagation(); deleteMatchCard('${m.id}')">−</button>
             </div>`}
           </div>`;
@@ -2662,7 +2666,7 @@ function openEventList() {
     function cardForfeit(matchId, kind) {
       const ev = store.events.find(e => e.id === currentEventId); if (!ev) return;
       const m = (ev.matches || []).find(x => x.id === matchId); if (!m) return;
-      const label = (kind === "our" ? "Our " : "Dual ") + ffWord(ev);
+      const label = (kind === "our" ? "Our " : kind === "opp" ? "Opp " : "Dual ") + ffWord(ev);
       if (!confirm("Score " + label + " at " + (m.weightClass || "this weight") + "?")) return;
       applyForfeit(ev, m, kind); saveStore(); renderEvent(); toast(label + " scored");
     }
