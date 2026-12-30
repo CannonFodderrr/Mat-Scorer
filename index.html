@@ -982,6 +982,19 @@
     .wc-actions button { width: 46px !important; margin: 0 !important; height: 34px; padding: 0 !important; font-size: 10px; line-height: 1.15; font-weight: 800; border-radius: 8px; }
     .wc-actions .btn-gold-on-gold { background: #2b2417; }
     .wc-actions .btn-red-on-red { width: 30px !important; margin-left: 4px !important; font-size: 22px; background: #3a1414; color: #ff7b72; border: 1px solid #ff7b72; }
+        #rv-wrap { position: relative; display: flex; align-items: center; background: #000; border-radius: 8px; margin-bottom: 6px; }
+    #rv-wrap video { flex: 1; min-width: 0; width: 100%; max-height: 40vh; background: #000; }
+    .rv-skip { flex: 0 0 44px; height: 64px; background: transparent; color: #fff; border: none; font-size: 22px; cursor: pointer; }
+    .rv-skip small { display: block; font-size: 11px; font-weight: 800; }
+    #rv-full-btn { position: absolute; top: 4px; right: 6px; z-index: 3; background: rgba(0,0,0,.6); color: #fff; border: none; border-radius: 6px; font-size: 20px; padding: 4px 9px; cursor: pointer; }
+    #rv-wrap.rv-full { position: fixed; inset: 0; z-index: 9999; margin: 0; border-radius: 0; }
+    #rv-wrap.rv-full video { height: 100%; max-height: 100%; object-fit: contain; }
+    .rv-full .rv-skip { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 56px; background: rgba(0,0,0,.5); border-radius: 10px; }
+    .rv-full .rv-skip:first-child { left: max(8px, env(safe-area-inset-left)); }
+    .rv-full .rv-skip:nth-of-type(2) { right: max(8px, env(safe-area-inset-right)); }
+    .rv-full #rv-full-btn { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); }
+    .rv-full .rev-speed-row { position: absolute; left: 0; right: 0; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); z-index: 2; justify-content: center; margin: 0 !important; padding: 0 8px; pointer-events: none; }
+    .rv-full .rev-speed-row > * { pointer-events: auto; }
     </style>
 </head>
 <body>
@@ -1263,7 +1276,12 @@
       <div class="event-log" id="rev-log" style="margin-bottom: 12px;"></div>
       
       <button class="btn btn-gold" type="button" id="rev-play-video" onclick="reviewPlayVideo()" style="margin-bottom:8px;">Review Video</button>
-      <video id="rev-video-player" controls playsinline style="display:none; width:100%; max-height:40vh; border-radius:8px; background:#000; margin-bottom:6px;"></video>
+      <div id="rv-wrap" style="display:none;">
+        <button type="button" class="rv-skip" aria-label="Back 5 seconds" onclick="rvSkip(-5)">⏪<small>5s</small></button>
+        <video id="rev-video-player" controls controlslist="nofullscreen" playsinline style="display:none; width:100%; "></video>
+        <button type="button" class="rv-skip" aria-label="Forward 5 seconds" onclick="rvSkip(5)">⏩<small>5s</small></button>
+        <button type="button" id="rv-full-btn" aria-label="Full screen" onclick="rvToggleFull()">⛶</button>
+      </div>
       <div class="rev-speed-row" id="rev-speed-row" style="display:none;">
         <span class="muted" style="font-size:11px;font-weight:800;">Speed</span>
         <button type="button" class="btn btn-ghost" onclick="setReviewPlaybackRate(0.5)">0.5×</button>
@@ -2943,14 +2961,14 @@ function openEventList() {
       const vid = document.getElementById("live-video");
       if (cameraZoomMode === "track") {
         const track = getLiveVideoTrack();
+        // The camera does the zooming; scaling the preview too would zoom twice
+        if (vid) vid.style.transform = "";
         if (track && typeof track.applyConstraints === "function") {
-          track.applyConstraints({ advanced: [{ zoom: z }] }).catch(function () {});
-        }
-        // Small CSS assist so user always sees change even if track zoom is slow
-        if (vid) {
-          const base = cameraZoomMin > 0 ? (z / cameraZoomMin) : z;
-          const cssScale = Math.max(1, Math.min(3, base));
-          vid.style.transform = "scale(" + cssScale + ")";
+          track.applyConstraints({ advanced: [{ zoom: z }] }).catch(function () {
+            // Camera refused: fall back to zooming the preview only
+            cameraZoomMode = "css"; cameraZoomMin = 1; cameraZoomMax = 4;
+            applyCameraZoom(1);
+          });
         }
       } else {
         if (vid) vid.style.transform = "scale(" + z + ")";
@@ -4532,7 +4550,7 @@ function openEventList() {
         try { player.pause(); } catch (e) {}
         player.style.display = "none";
         const speeds = document.getElementById("rev-speed-row");
-        if (speeds) speeds.style.display = "none";
+        if (speeds) speeds.style.display = "none"; rvShow(false);
         if (btn) btn.textContent = "Review Video";
         return;
       }
@@ -4553,7 +4571,7 @@ function openEventList() {
         player.style.display = "block";
         player.playbackRate = 1;
         const speeds = document.getElementById("rev-speed-row");
-        if (speeds) speeds.style.display = "flex";
+        if (speeds) speeds.style.display = "flex"; rvShow(true);
         if (btn) btn.textContent = "Close Video";
         player.pause();
       } catch (e) {
@@ -4574,6 +4592,32 @@ function openEventList() {
       if (parts.length === 3 && parts.every(n => isFinite(n))) return parts[0] * 3600 + parts[1] * 60 + parts[2];
       return 0;
     }
+    function rvSkip(sec) {
+      const p = document.getElementById("rev-video-player");
+      const end = isFinite(p.duration) ? p.duration : Infinity;
+      p.currentTime = Math.min(end, Math.max(0, p.currentTime + sec));
+    }
+    /** Full screen the wrapper (not the bare video) so the skip and speed buttons stay on top. */
+    function rvSetFull(on) {
+      const wrap = document.getElementById("rv-wrap");
+      const speeds = document.getElementById("rev-speed-row");
+      if (wrap.classList.contains("rv-full") === on) return;
+      wrap.classList.toggle("rv-full", on);
+      if (on) wrap.appendChild(speeds); else wrap.after(speeds);
+      document.getElementById("rv-full-btn").textContent = on ? "✕" : "⛶";
+      try {
+        if (on) { const p = (wrap.requestFullscreen || wrap.webkitRequestFullscreen).call(wrap); if (p) p.catch(function () {}); }
+        else if ((document.fullscreenElement || document.webkitFullscreenElement) === wrap) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      } catch (e) { /* iPhone: the CSS full-window view still applies */ }
+    }
+    function rvToggleFull() { rvSetFull(!document.getElementById("rv-wrap").classList.contains("rv-full")); }
+    function rvShow(show) {
+      if (!show) rvSetFull(false);
+      document.getElementById("rv-wrap").style.display = show ? "flex" : "none";
+    }
+    ["fullscreenchange", "webkitfullscreenchange"].forEach(n => document.addEventListener(n, () => {
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) rvSetFull(false);
+    }));
     function seekReviewToEvent(ts) {
       const player = document.getElementById("rev-video-player");
       if (!player || !player.src) {
@@ -5741,7 +5785,7 @@ async function resolveMatScorerDir(handle) {
             player.style.display = "none";
           }
           const speeds = document.getElementById("rev-speed-row");
-          if (speeds) speeds.style.display = "none";
+          if (speeds) speeds.style.display = "none"; rvShow(false);
           const playBtn = document.getElementById("rev-play-video");
           if (playBtn) playBtn.textContent = "Review Video";
         } catch (e) {}
