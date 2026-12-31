@@ -995,6 +995,8 @@
     .rv-full #rv-full-btn { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); }
     .rv-full .rev-speed-row { position: absolute; left: 0; right: 0; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); z-index: 2; justify-content: center; margin: 0 !important; padding: 0 8px; pointer-events: none; }
     .rv-full .rev-speed-row > * { pointer-events: auto; }
+        #cam-pick { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; pointer-events: auto; display: flex; align-items: center; gap: 8px; background: rgba(0,0,0,.75); color: #fff; padding: 8px 12px; border-radius: 10px; font-size: 14px; font-weight: 700; }
+    #cam-select { font-size: 14px; padding: 6px; max-width: 55vw; }
     </style>
 </head>
 <body>
@@ -1192,6 +1194,7 @@
       <video id="live-video" playsinline webkit-playsinline muted autoplay></video>
     </div>
     <div class="live-start-overlay" id="live-start-overlay">
+      <label id="cam-pick">Camera <select id="cam-select" onchange="switchCamera(this.value)"></select></label>
       <div class="live-start-card" id="live-start-card" role="button" tabindex="0" onclick="onLiveStartOverlayTap()" style="cursor:pointer;">
         <div class="start-title" id="live-start-title">Ready</div>
         <div class="start-body" id="live-start-body">Camera is on. <strong>Tap here</strong> to start the match clock and recording.</div>
@@ -1209,7 +1212,7 @@
             <button type="button" class="inj-choice-btn" id="inj-choice-our" onclick="openInjChoice('our')" title="Injury choice — our wrestler">Inj Choice</button>
           </div>
           <button type="button" class="live-chip end-btn" id="score-log-btn" onclick="openScoreLog()" style="align-self:flex-start; margin-top:4px;">Score Log</button>
-          <button type="button" class="live-chip zoom-btn" id="zoom-out-btn" onclick="event.stopPropagation(); nudgeCameraZoom(-0.25)" title="Zoom out">−</button>
+          <button type="button" class="live-chip zoom-btn" id="zoom-out-btn" onpointerdown="startZoomHold(event, -1)" onclick="event.stopPropagation(); if (!event.detail) zoomStep(-1, 1.1)" oncontextmenu="return false" style="touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;" title="Zoom out">−</button>
         </div>
         <div class="score-center-col">
           <div class="center-chip-row">
@@ -1227,7 +1230,7 @@
             <button type="button" class="inj-choice-btn" id="inj-choice-opp" onclick="openInjChoice('opp')" title="Injury choice — opponent">Inj Choice</button>
           </div>
           <button type="button" class="live-chip end-btn" id="end-match-btn" onclick="endLiveMatch()" style="align-self:flex-end; margin-top:4px;">End Match</button>
-          <button type="button" class="live-chip zoom-btn" id="zoom-in-btn" onclick="event.stopPropagation(); nudgeCameraZoom(0.25)" title="Zoom in">+</button>
+          <button type="button" class="live-chip zoom-btn" id="zoom-in-btn" onpointerdown="startZoomHold(event, 1)" onclick="event.stopPropagation(); if (!event.detail) zoomStep(1, 1.1)" oncontextmenu="return false" style="touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;" title="Zoom in">+</button>
         </div>
       </div>
       <div class="utb-modal" id="utb-modal">
@@ -2907,16 +2910,65 @@ function openEventList() {
         { audio: false, video: { facingMode: "environment" } },
         { audio: false, video: true }
       ];
+      if (store.cameraId) {
+        const id = { exact: store.cameraId };
+        attempts.unshift(
+          { audio: true, video: { deviceId: id, width: { ideal: 1920 }, height: { ideal: 1080 } } },
+          { audio: true, video: { deviceId: id } },
+          { audio: false, video: { deviceId: id } });
+      }
       let lastErr = null;
       for (const constraints of attempts) {
         try {
           mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
           try { tuneCameraExposure(mediaStream); } catch (e) {}
           initCameraZoomFromStream(mediaStream);
+          const track = mediaStream.getVideoTracks()[0];
+          if (store.cameraId && track.getSettings().deviceId !== store.cameraId) toast("Chosen camera not available — using tablet camera");
+          track.addEventListener("ended", () => toast("Camera disconnected — check the cable"));
+          refreshCameraList();
           return mediaStream;
         } catch (e) { lastErr = e; }
       }
       throw lastErr || new Error("Could not open camera");
+    }
+
+    async function refreshCameraList() {
+      const sel = document.getElementById("cam-select");
+      if (!sel || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+      const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput" && d.deviceId);
+      sel.innerHTML = '<option value="">Tablet rear camera</option>' +
+        cams.map((c, i) => `<option value="${escHtml(c.deviceId)}">${escHtml(c.label || "Camera " + (i + 1))}</option>`).join("");
+      const active = getLiveVideoTrack();
+      const activeId = active && active.getSettings().deviceId;
+      sel.value = store.cameraId && activeId === store.cameraId ? activeId : "";
+    }
+    /** Only before the match starts: a recording can't change cameras midway. */
+    async function switchCamera(id) {
+      if (!matchAwaitingStart) return;
+      store.cameraId = id; saveStore();
+      const sel = document.getElementById("cam-select");
+      sel.disabled = true;
+      const startCard = document.getElementById("live-start-card");
+      startCard.style.pointerEvents = "none";
+      try {
+        const stream = await getCameraStream();
+        const vid = document.getElementById("live-video");
+        vid.srcObject = stream; vid.style.display = "";
+        try { await vid.play(); } catch (e) {}
+        const mime = pickMimeType();
+        const opts = mime ? { mimeType: mime, videoBitsPerSecond: REC_BITS_PER_SECOND } : { videoBitsPerSecond: REC_BITS_PER_SECOND };
+        try { mediaRecorder = new MediaRecorder(stream, opts); } catch (e) { mediaRecorder = new MediaRecorder(stream); }
+        recordedChunks = [];
+        mediaRecorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data); };
+      } catch (e) {
+        toast("Could not open that camera");
+      }
+      sel.disabled = false;
+      startCard.style.pointerEvents = "";
+    }
+    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+      navigator.mediaDevices.addEventListener("devicechange", () => { refreshCameraList(); });
     }
 
     function getLiveVideoTrack() {
@@ -2986,6 +3038,24 @@ function openEventList() {
       applyCameraZoom(cameraZoom + (Number(delta) || 0));
     }
 
+    let zoomHoldTimer = null;
+    /** Multiplies the zoom, so it feels even whatever range the camera reports. */
+    function zoomStep(dir, factor) {
+      nudgeCameraZoom(cameraZoom * (dir > 0 ? factor - 1 : 1 / factor - 1));
+    }
+    function stopZoomHold() { clearTimeout(zoomHoldTimer); zoomHoldTimer = null; }
+    function startZoomHold(e, dir) {
+      e.preventDefault(); e.stopPropagation();
+      stopZoomHold();
+      zoomStep(dir, 1.05); // a quick tap gives one small step
+      const tick = () => { zoomStep(dir, 1.02); zoomHoldTimer = setTimeout(tick, 40); };
+      zoomHoldTimer = setTimeout(tick, 250);
+      const end = () => {
+        stopZoomHold();
+        ["pointerup", "pointercancel", "blur"].forEach(n => window.removeEventListener(n, end, true));
+      };
+      ["pointerup", "pointercancel", "blur"].forEach(n => window.addEventListener(n, end, true));
+    }
     function ensureZoomBarMounted(onLive) {
       // Zoom controls live in the score strip; no floating bar.
       return null;
