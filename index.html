@@ -4889,12 +4889,13 @@ function openEventList() {
           }
         }
         await walk(msDir, null);
-        for (const it of items) { try { it.file = await it.handle.getFile(); } catch (e) { it.file = null; } }
-        const todo = items.filter(it => it.file).sort((a, b) => a.file.size - b.file.size); // small JSON first, videos last
+        // Only sizes up front: videos are read one at a time, and only if they need uploading
+        for (const it of items) { try { it.size = it.handle.size ? await it.handle.size() : (await it.handle.getFile()).size; } catch (e) { it.size = null; } }
+        const todo = items.filter(it => it.size != null).sort((a, b) => a.size - b.size); // small JSON first, videos last
         let lastUi = 0;
         for (let i = 0; i < todo.length; i++) {
           if (driveSyncCancel) break;
-          const it = todo[i], file = it.file;
+          const it = todo[i];
           const label = (i + 1) + "/" + todo.length + " · " + it.name;
           showSyncOverlay("Checking " + label);
           try {
@@ -4902,7 +4903,8 @@ function openEventList() {
             if (!parentId) throw new Error("Could not open Drive folder");
             const idx = await getDriveFolderIndex(parentId);
             const ex = idx.get(it.name);
-            if (ex && ex.size === file.size) { skipped++; continue; } // already on Drive
+            if (ex && ex.size === it.size) { skipped++; continue; } // already on Drive
+            const file = await it.handle.getFile();
             showSyncOverlay("Uploading " + label + (file.size > 4194304 ? " (" + Math.round(file.size / 1048576) + " MB)" : ""));
             const data = await driveUploadFile(file, it.name, file.type || "application/octet-stream", parentId,
               (sent) => {
